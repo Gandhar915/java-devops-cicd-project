@@ -1,0 +1,186 @@
+---
+# Configures the Amazon Linux 2023 lab server with everything the pipeline needs:
+# Java, Git, Docker, Jenkins, SonarQube (container), k3s (Kubernetes), kubectl, Helm.
+- name: Configure Java DevOps lab server
+  hosts: jenkins_servers
+  become: true
+
+  vars:
+    helm_version: "v3.19.0"
+    sonarqube_image: "sonarqube:community"
+
+  tasks:
+    # ---------- Base tools ----------
+    - name: Install Java 21 (runs Jenkins), Java 17 (builds the app), Git and helpers
+      ansible.builtin.dnf:
+        name:
+          - java-21-amazon-corretto-devel
+          - java-17-amazon-corretto-devel
+          - git
+          - fontconfig
+          - tar
+        state: present
+
+    # ---------- Docker ----------
+    - name: Install Docker
+      ansible.builtin.dnf:
+        name: docker
+        state: present
+
+    - name: Start and enable Docker
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: Add ec2-user to docker group
+      ansible.builtin.user:
+        name: ec2-user
+        groups: docker
+        append: true
+
+    # ---------- Jenkins ----------
+    - name: Add Jenkins LTS repository
+      ansible.builtin.get_url:
+        url: https://pkg.jenkins.io/rpm-stable/jenkins.repo
+        dest: /etc/yum.repos.d/jenkins.repo
+        mode: "0644"
+
+    - name: Install Jenkins
+      ansible.builtin.dnf:
+        name: jenkins
+        state: present
+        update_cache: true
+
+    - name: Run Jenkins on Java 21
+      ansible.builtin.lineinfile:
+        path: /etc/sysconfig/jenkins
+        regexp: '^JENKINS_JAVA_CMD='
+        line: 'JENKINS_JAVA_CMD="/usr/lib/jvm/java-21-amazon-corretto/bin/java"'
+        create: true
+        mode: "0644"
+      notify: Restart Jenkins
+
+    - name: Add jenkins user to docker group (so pipelines can run docker)
+      ansible.builtin.user:
+        name: jenkins
+        groups: docker
+        append: true
+      notify: Restart Jenkins
+
+    - name: Start and enable Jenkins
+      ansible.builtin.systemd:
+        name: jenkins
+        state: started
+        enabled: true
+        daemon_reload: true
+
+    # ---------- SonarQube (as a Docker container) ----------
+    - name: Kernel settings required by SonarQube's Elasticsearch
+      ansible.builtin.copy:
+        dest: /etc/sysctl.d/99-sonarqube.conf
+        content: |
+          vm.max_map_count=524288
+          fs.file-max=131072
+        mode: "0644"
+      register: sonar_sysctl
+
+    - name: Apply kernel settings
+      ansible.builtin.command: sysctl --system
+      when: sonar_sysctl.changed
+
+    - name: Run SonarQube container
+      ansible.builtin.command: >
+        docker run -d --name sonarqube --restart unless-stopped
+        -p 9000:9000
+        -v sonarqube_data:/opt/sonarqube/data
+        -v sonarqube_extensions:/opt/sonarqube/extensions
+        -v sonarqube_logs:/opt/sonarqube/logs
+        {{ sonarqube_image }}
+      register: sonar_run
+      failed_when: sonar_run.rc != 0 and 'already in use' not in sonar_run.stderr
+      changed_when: sonar_run.rc == 0
+
+    # ---------- Kubernetes (k3s, single node) ----------
+    - name: Install k3s (Traefik disabled so our Service can use port 80)
+      ansible.builtin.shell: |
+        set -o pipefail
+        curl -sfL https://get.k3s.io | \
+          INSTALL_K3S_SKIP_SELINUX_RPM=true \
+          INSTALL_K3S_EXEC="--disable traefik --write-kubeconfig-mode 644" sh -
+      args:
+        creates: /usr/local/bin/k3s
+        executable: /bin/bash
+
+    - name: Wait for the Kubernetes node to be Ready
+      ansible.builtin.command: /usr/local/bin/kubectl wait --for=condition=Ready node --all --timeout=180s
+      changed_when: false
+
+    - name: Create .kube folders for jenkins and ec2-user
+      ansible.builtin.file:
+        path: "{{ item.home }}/.kube"
+        state: directory
+        owner: "{{ item.user }}"
+        group: "{{ item.user }}"
+        mode: "0700"
+      loop:
+        - { user: jenkins, home: /var/lib/jenkins }
+        - { user: ec2-user, home: /home/ec2-user }
+
+    - name: Give jenkins and ec2-user a kubeconfig
+      ansible.builtin.copy:
+        src: /etc/rancher/k3s/k3s.yaml
+        dest: "{{ item.home }}/.kube/config"
+        remote_src: true
+        owner: "{{ item.user }}"
+        group: "{{ item.user }}"
+        mode: "0600"
+      loop:
+        - { user: jenkins, home: /var/lib/jenkins }
+        - { user: ec2-user, home: /home/ec2-user }
+
+    # ---------- Helm ----------
+    - name: Download Helm
+      ansible.builtin.unarchive:
+        src: "https://get.helm.sh/helm-{{ helm_version }}-linux-amd64.tar.gz"
+        dest: /tmp
+        remote_src: true
+        creates: /usr/local/bin/helm
+
+    - name: Install Helm binary
+      ansible.builtin.copy:
+        src: /tmp/linux-amd64/helm
+        dest: /usr/local/bin/helm
+        remote_src: true
+        mode: "0755"
+        force: false
+
+    # ---------- Verification ----------
+    - name: Verify tool versions
+      ansible.builtin.command: "{{ item }}"
+      loop:
+        - java -version
+        - git --version
+        - docker --version
+        - /usr/local/bin/kubectl version --client
+        - /usr/local/bin/helm version --short
+      changed_when: false
+
+    - name: Read the initial Jenkins admin password
+      ansible.builtin.command: cat /var/lib/jenkins/secrets/initialAdminPassword
+      register: jenkins_pw
+      changed_when: false
+      retries: 10
+      delay: 10
+      until: jenkins_pw.rc == 0
+
+    - name: Show the initial Jenkins admin password
+      ansible.builtin.debug:
+        msg: "Jenkins initial admin password: {{ jenkins_pw.stdout }}"
+
+  handlers:
+    - name: Restart Jenkins
+      ansible.builtin.systemd:
+        name: jenkins
+        state: restarted
+        daemon_reload: true

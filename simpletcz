@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Quick local sanity check: Java, Maven build/tests, Dockerfile, K8s manifests.
+set -euo pipefail
+
+echo "Step 1: Checking Java version"
+java -version
+
+echo "Step 2: Building Java application and running tests"
+mvn -B clean verify
+
+echo "Step 3: Checking Dockerfile and built JAR"
+test -f Dockerfile
+test -f target/app.jar
+
+echo "Step 4: Validating Kubernetes manifests"
+kubectl apply --dry-run=client -f k8s/namespace.yaml
+kubectl apply --dry-run=client -f k8s/deployment.yaml
+kubectl apply --dry-run=client -f k8s/service.yaml
+
+echo "All basic checks completed successfully."

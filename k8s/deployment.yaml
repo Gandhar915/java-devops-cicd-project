@@ -1,0 +1,50 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: java-devops-app
+  namespace: java-devops
+  labels:
+    app: java-devops-app
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: java-devops-app
+  template:
+    metadata:
+      labels:
+        app: java-devops-app
+      annotations:
+        # Tells Prometheus (installed with the prometheus-community Helm chart)
+        # to scrape this pod's Spring Boot metrics endpoint.
+        prometheus.io/scrape: "true"
+        prometheus.io/path: "/actuator/prometheus"
+        prometheus.io/port: "8080"
+    spec:
+      containers:
+        - name: java-devops-app
+          # deploy.sh replaces this placeholder with the image Jenkins just pushed
+          image: YOUR_DOCKERHUB_USERNAME/java-devops-app:1.0
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 40
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"

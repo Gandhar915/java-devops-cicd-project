@@ -1,0 +1,19 @@
+# Values for the prometheus-community/prometheus Helm chart.
+# The chart's built-in "kubernetes-pods" scrape job picks up any pod with
+# prometheus.io/scrape: "true" annotations (our app has them in k8s/deployment.yaml).
+# node-exporter (host metrics) and kube-state-metrics (cluster object metrics)
+# are installed by default.
+
+server:
+  service:
+    type: NodePort
+    nodePort: 30090
+  persistentVolume:
+    enabled: false        # fine for a lab; metrics are lost if the pod restarts
+  retention: "2d"
+
+alertmanager:
+  enabled: false
+
+prometheus-pushgateway:
+  enabled: false
