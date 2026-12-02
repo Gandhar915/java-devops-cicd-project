@@ -53,6 +53,7 @@ pipeline {
         stage('Quality Gate') {
             steps {
                 // Needs the SonarQube -> Jenkins webhook (see guide, Phase 6)
+                sleep(time: 20, unit: 'SECONDS')
                 timeout(time: 5, unit: 'MINUTES') {
                     waitForQualityGate abortPipeline: true
                 }
