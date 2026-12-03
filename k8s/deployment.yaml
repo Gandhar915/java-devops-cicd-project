@@ -26,6 +26,20 @@ spec:
           # deploy.sh replaces this placeholder with the image Jenkins just pushed
           image: YOUR_DOCKERHUB_USERNAME/java-devops-app:1.0
           imagePullPolicy: Always
+          env:
+            # Downward API: Kubernetes injects the pod's own details
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
           ports:
             - name: http
               containerPort: 8080

@@ -22,4 +22,13 @@ public class DemoApplication {
     public String health() {
         return "Application is healthy";
     }
+
+    // Shows which Kubernetes pod and node answered this request
+    @GetMapping("/info")
+    public String info() {
+        String pod = System.getenv().getOrDefault("POD_NAME", "not-in-kubernetes");
+        String podIp = System.getenv().getOrDefault("POD_IP", "n/a");
+        String node = System.getenv().getOrDefault("NODE_NAME", "n/a");
+        return "Served by pod " + pod + " (pod IP " + podIp + ") on Kubernetes node " + node;
+    }
 }

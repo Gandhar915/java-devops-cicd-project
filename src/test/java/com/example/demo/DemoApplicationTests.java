@@ -33,6 +33,12 @@ class DemoApplicationTests {
     }
 
     @Test
+    void infoEndpointShowsPod() {
+        assertThat(restTemplate.getForObject("/info", String.class))
+                .startsWith("Served by pod");
+    }
+
+    @Test
     void prometheusEndpointExposesMetrics() {
         assertThat(restTemplate.getForObject("/actuator/prometheus", String.class))
                 .contains("jvm_memory_used_bytes");

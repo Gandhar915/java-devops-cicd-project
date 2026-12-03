@@ -124,6 +124,10 @@ resource "aws_security_group" "devops_sg" {
 # ---------------- EC2 Instance ----------------
 
 resource "aws_instance" "devops_box" {
+  lifecycle {
+    ignore_changes = [ami]
+  }
+
 
   ami                    = data.aws_ssm_parameter.al2023.value
   instance_type          = var.instance_type
